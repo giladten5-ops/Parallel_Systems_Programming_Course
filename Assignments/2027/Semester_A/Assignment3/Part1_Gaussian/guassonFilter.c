@@ -95,18 +95,23 @@ Image *createBlurredImage(int radius, Image *image) {
 
     createGaussianKernel(radius, sigma, &kernel, &sum);
 
-    for (int x = radius; x < width - radius; x++) {
-        for (int y = radius; y < height - radius; y++) {
+    #pragma omp parallel for collapse(2) schedule(static)
+    for (int y = radius; y < height - radius; y++) {
+        for (int x = radius; x < width - radius; x++) {
             double redValue = 0.0;
             double greenValue = 0.0;
             double blueValue = 0.0;
 
-            for (int kernelX = -radius; kernelX <= radius; kernelX++) {
-                for (int kernelY = -radius; kernelY <= radius; kernelY++) {
-                    int imageX = x - kernelX;
-                    int imageY = y - kernelY;
-                    double kernelValue = kernel[(kernelX + radius) * kernelWidth + (kernelY + radius)];
-                    RGBA pixel = image->pixels[imageY * width + imageX];
+            for (int kernelY = -radius; kernelY <= radius; kernelY++) {
+                int imageY = y + kernelY;
+                int kernelRow = (kernelY + radius) * kernelWidth;
+                int imageRow = imageY * width;
+
+                #pragma omp simd reduction(+:redValue, greenValue, blueValue)
+                for (int kernelX = -radius; kernelX <= radius; kernelX++) {
+                    int imageX = x + kernelX;
+                    double kernelValue = kernel[kernelRow + (kernelX + radius)];
+                    RGBA pixel = image->pixels[imageRow + imageX];
 
                     redValue += pixel.r * kernelValue;
                     greenValue += pixel.g * kernelValue;
@@ -118,10 +123,11 @@ Image *createBlurredImage(int radius, Image *image) {
             outputPixel->r = (unsigned char)redValue;
             outputPixel->g = (unsigned char)greenValue;
             outputPixel->b = (unsigned char)blueValue;
-            outputPixel->a = image->pixels[y * width + x].a; // Preserve the alpha channel
+            outputPixel->a = image->pixels[y * width + x].a;
         }
     }
 
     free(kernel);
     return outputImage;
 }
+
