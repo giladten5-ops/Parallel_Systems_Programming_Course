@@ -61,10 +61,23 @@ int runKMeans(PointSet *data, Centroids *centroids, int maxIters, double toleran
     int *counts = (int *)malloc((size_t)k * sizeof(int));
 
     double tolSquared = tolerance * tolerance;
-    int iter = 0;
+    int totalIters = 0;
+    int converged = 0;
 
-    for (iter = 0; iter < maxIters; iter++) {
-        /* Assignment step: nearest centroid for every point. */
+    #pragma omp parallel 
+    {
+
+    for (int iter = 0; iter < maxIters; iter++) {
+        #pragma omp single
+        {
+            for (int i = 0; i< k; i++){
+                sumX[i] = 0.0;
+                sumY[i] = 0.0;
+                counts[i] = 0;
+            }
+        } 
+
+        #pragma omp for schedule (static) reduction (+: sumX[:k], sumY[:k], counts[:k])
         for (int i = 0; i < n; i++) {
             double bestDist = squaredDistance(data->points[i], centroids->centroids[0]);
             int bestCluster = 0;
@@ -76,43 +89,37 @@ int runKMeans(PointSet *data, Centroids *centroids, int maxIters, double toleran
                 }
             }
             data->assignments[i] = bestCluster;
+            sumX[bestCluster] += data->points[i].x;
+            sumY[bestCluster] += data->points[i].y;
+            counts[bestCluster]++;
         }
 
-        /* Reset per-cluster accumulators. */
-        for (int c = 0; c < k; c++) {
-            sumX[c] = 0.0;
-            sumY[c] = 0.0;
-            counts[c] = 0;
+        #pragma omp single
+        {
+            double maxMovement = 0.0;
+            for (int c = 0; c < k; c++) {
+                if (counts[c] == 0) continue;
+                Point updated;
+                updated.x = sumX[c] / counts[c];
+                updated.y = sumY[c] / counts[c];
+                double mv = squaredDistance(centroids->centroids[c], updated);
+                if (mv > maxMovement) maxMovement = mv;
+                centroids->centroids[c] = updated;
+            }
+            totalIters  = iter + 1;
+            if (maxMovement < tolSquared) {
+                converged = 1;
+            }
         }
-
-        /* Accumulate into each cluster. */
-        for (int i = 0; i < n; i++) {
-            int c = data->assignments[i];
-            sumX[c] += data->points[i].x;
-            sumY[c] += data->points[i].y;
-            counts[c]++;
-        }
-
-        /* Recompute centroids; track largest movement for convergence. */
-        double maxMovement = 0.0;
-        for (int c = 0; c < k; c++) {
-            if (counts[c] == 0) continue;
-            Point updated;
-            updated.x = sumX[c] / counts[c];
-            updated.y = sumY[c] / counts[c];
-            double mv = squaredDistance(centroids->centroids[c], updated);
-            if (mv > maxMovement) maxMovement = mv;
-            centroids->centroids[c] = updated;
-        }
-
-        if (maxMovement < tolSquared) {
-            iter++;
+        if (converged){
             break;
         }
     }
+}
+
 
     free(sumX);
     free(sumY);
     free(counts);
-    return iter;
+    return totalIters;
 }
