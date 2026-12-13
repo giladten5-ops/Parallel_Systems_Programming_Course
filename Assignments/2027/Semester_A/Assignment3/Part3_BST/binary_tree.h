@@ -15,11 +15,13 @@
 #define BINARY_TREE_H
 
 #include <stdbool.h>
+#include <omp.h>
 
 typedef struct TreeNode {
     int data;
     struct TreeNode *left;
     struct TreeNode *right;
+    omp_lock_t lock;
     /* Add fields here if your synchronization strategy needs them. */
 } TreeNode;
 
